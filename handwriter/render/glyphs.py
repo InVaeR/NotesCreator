@@ -92,10 +92,12 @@ def draw_char(
     paste_y = int(y + dy - baseline_in_buf)
     img.paste(buf, (paste_x, paste_y), buf)
 
-    # случайные кляксы рядом с буквой
+    # случайные кляксы рядом с буквой.
+    # y — координата базовой линии; кляксу ставим чуть НИЖЕ неё
+    # (под буквой, в районе descent'а — как капля чернил с пера).
     if rng.random() < cfg.ink.smudge_chance:
         sx = int(x + rng.uniform(-3, 3))
-        sy = int(y + ch + rng.uniform(-2, 4))
+        sy = int(y + descent + rng.uniform(-2, 4))
         draw_smudge(img, sx, sy, color, rng)
 
     # advance — естественная ширина буквы + микро-разрядка

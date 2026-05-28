@@ -22,7 +22,7 @@ class MarginsConfig:
     top_mm:     float = 10.0
     bottom_mm:  float = 10.0
     binding_mm: float = 25.0
-    edge_mm:    float = 15.0
+    edge_mm:    float = 11.0
 
 @dataclass
 class LayoutConfig:
@@ -38,9 +38,9 @@ class LayoutConfig:
     line_height_h3_mm:      float = 10.0
     line_height_bullet_mm:  float = 10.0
 
-    paragraph_spacing_mm:   float = 5.0    # 1 клетка
+    paragraph_spacing_mm:   float = 0.0    # 1 клетка
     paragraph_indent_mm:    float = 0.0    # без красной строки
-    bullet_indent_mm:       float = 5.0    # 1 клетка
+    bullet_indent_mm:       float = 4.0
 
 @dataclass
 class BindingConfig:

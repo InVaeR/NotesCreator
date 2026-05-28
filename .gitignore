@@ -1,3 +1,10 @@
 /examples
 /fonts
 /output
+
+__pycache__/
+*.py[codz]
+*$py.class
+
+# C extensions
+*.so

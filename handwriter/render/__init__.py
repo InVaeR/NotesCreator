@@ -172,10 +172,6 @@ class Renderer:
             first_indent = mm_to_px(
                 self.cfg.layout.paragraph_indent_mm, self.cfg.page.dpi
             )
-        elif kind == "normal" and self.cfg.layout.paragraph_indent_mm > 0:
-            first_indent = mm_to_px(
-                self.cfg.layout.paragraph_indent_mm, self.cfg.page.dpi
-            )
 
         # начинаем страницу при необходимости
         if cursor.page is None:
