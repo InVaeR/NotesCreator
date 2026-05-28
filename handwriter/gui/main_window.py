@@ -17,6 +17,8 @@ from ..config.text import FontVariant
 from ..render import Renderer
 from .settings import SettingsPanel
 from .preview_widget import PreviewWidget
+from ..export import export_png_series, export_pdf, open_in_explorer
+from .export_dialog import ExportDialog, ExportOptions
 
 
 DEMO_TEXT = """# Дневник Алексея
@@ -159,7 +161,8 @@ class MainWindow(QMainWindow):
         tb.addSeparator()
 
         # --- Полный рендер + экспорт ---
-        act_render = QAction("⚙ Полный рендер + сохранить...", self)
+        act_render = QAction("⚙ Рендер и экспорт…", self)
+        act_render.setToolTip("Полный рендер документа и экспорт в PNG / PDF (Ctrl+R)")
         act_render.setShortcut(QKeySequence("Ctrl+R"))
         act_render.triggered.connect(self._full_render_and_save)
         tb.addAction(act_render)
@@ -372,18 +375,26 @@ class MainWindow(QMainWindow):
         if not self._check_ready():
             return
 
-        out_dir = QFileDialog.getExistingDirectory(
-            self, "Куда сохранить страницы?"
+        # запоминаем последнюю папку в QSettings
+        s = QSettings()
+        last_dir = s.value("last/export_dir", str(Path.home()))
+
+        dlg = ExportDialog(
+            self,
+            default_dir=Path(last_dir),
+            default_basename="handwritten",
         )
-        if not out_dir:
+        if dlg.exec() != ExportDialog.DialogCode.Accepted:
             return
-        self._output_dir = Path(out_dir)
+
+        self._export_options: ExportOptions = dlg.get_options()
+        s.setValue("last/export_dir", str(self._export_options.out_dir))
 
         self._start_render(
             md_text=self.editor.toPlainText() or DEMO_TEXT,
-            max_pages=None,
+            max_pages=self._export_options.max_pages,
             on_done=self._on_full_render_done,
-            label="Полный рендер..."
+            label="Полный рендер…",
         )
 
     def _check_ready(self) -> bool:
@@ -435,22 +446,47 @@ class MainWindow(QMainWindow):
 
     def _on_full_render_done(self, pages: List[Image.Image]):
         self.progress.setVisible(False)
-        out = self._output_dir
-        out.mkdir(parents=True, exist_ok=True)
+        opts: ExportOptions = self._export_options
+
         try:
-            for i, img in enumerate(pages, 1):
-                img.save(out / f"page_{i:03d}.png", "PNG")
-            self.status_label.setText(
-                f"Сохранено {len(pages)} стр. в {out}"
-            )
+            saved_paths: List[Path] = []
+            pdf_path: Optional[Path] = None
+
+            if opts.format in ("png", "both"):
+                saved_paths = export_png_series(
+                    pages, opts.out_dir, opts.basename
+                )
+
+            if opts.format in ("pdf", "both"):
+                pdf_path = opts.out_dir / f"{opts.basename}.pdf"
+                export_pdf(pages, pdf_path, dpi=opts.pdf_dpi)
+
+            # сводка
+            msg_lines = [f"Готово: {len(pages)} стр."]
+            if saved_paths:
+                msg_lines.append(f"PNG: {len(saved_paths)} файлов")
+            if pdf_path:
+                msg_lines.append(f"PDF: {pdf_path.name}")
+            self.status_label.setText(" · ".join(msg_lines))
+
             QMessageBox.information(
-                self, "Готово",
-                f"Сохранено {len(pages)} страниц в:\n{out}"
+                self, "Экспорт завершён",
+                f"Сохранено в:\n{opts.out_dir}\n\n" + "\n".join(msg_lines[1:])
             )
+
+            if opts.open_after:
+                # PDF в приоритете, иначе папка
+                target = pdf_path if pdf_path else opts.out_dir
+                open_in_explorer(target)
+
             self.current_pages = pages
             self.preview.show_pages(pages[:2], spread=len(pages) > 1)
         except Exception as e:
-            QMessageBox.warning(self, "Ошибка сохранения", str(e))
+            import traceback
+            QMessageBox.critical(
+                self, "Ошибка экспорта",
+                f"{e}\n\n{traceback.format_exc()}"
+            )
 
     def _on_render_failed(self, message: str):
         self.progress.setVisible(False)

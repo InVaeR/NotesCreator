@@ -1,0 +1,118 @@
+{
+  "page": {
+    "width_mm": 148,
+    "height_mm": 210,
+    "dpi": 300
+  },
+  "margins": {
+    "top_mm": 10.0,
+    "bottom_mm": 10.0,
+    "binding_mm": 25.0,
+    "edge_mm": 11.0
+  },
+  "layout": {
+    "line_height_mm": 10.0,
+    "line_height_h1_mm": 10.0,
+    "line_height_h2_mm": 10.0,
+    "line_height_h3_mm": 10.0,
+    "line_height_bullet_mm": 10.0,
+    "paragraph_spacing_mm": 0.0,
+    "paragraph_indent_mm": 0.0,
+    "bullet_indent_mm": 4.0
+  },
+  "binding": {
+    "alternate": true,
+    "first_page": "left"
+  },
+  "paper": {
+    "color": [
+      255,
+      255,
+      255
+    ],
+    "noise": true
+  },
+  "grid": {
+    "show": true,
+    "cell_mm": 5.0,
+    "thickness": 3,
+    "opacity": 200,
+    "color": [
+      170,
+      200,
+      220
+    ]
+  },
+  "red_line": {
+    "show": true,
+    "side": "binding",
+    "offset_mm": 20.0,
+    "thickness": 3,
+    "color": [
+      200,
+      100,
+      100
+    ]
+  },
+  "font": {
+    "variants": [
+      {
+        "path": "C:/Files/NotesCreator/assets/fonts/abram-font4you.ttf",
+        "weight": 1.0,
+        "enabled": true
+      },
+      {
+        "path": "C:/Files/NotesCreator/assets/fonts/eskal_font4you.ttf",
+        "weight": 1.0,
+        "enabled": true
+      }
+    ],
+    "bold_offset_px": 0.6,
+    "size_mm": 4.0,
+    "size_h1_mm": 8.0,
+    "size_h2_mm": 6.0,
+    "size_h3_mm": 5.0
+  },
+  "ink": {
+    "colors": [
+      [
+        0,
+        0,
+        31
+      ]
+    ],
+    "variation": 25,
+    "pressure_chance": 0.08,
+    "pressure_offset": 0.5,
+    "fade_chance": 0.05,
+    "fade_alpha": 200,
+    "smudge_chance": 0.003
+  },
+  "human": {
+    "jitter_pos_x": 0.4,
+    "jitter_pos_y": 0.6,
+    "jitter_rot": 1.2,
+    "char_size_jitter": 0.03,
+    "char_baseline_drift": 0.4,
+    "word_rot_jitter": 0.8,
+    "word_size_jitter": 0.02,
+    "word_baseline_jitter": 0.5,
+    "line_wave_amplitude": 0.6,
+    "line_wave_frequency": 0.008,
+    "space_width_jitter": 0.1,
+    "letter_spacing_jitter": 0.15,
+    "line_start_jitter_mm": 1.0,
+    "line_start_drift_mm": 0.3,
+    "font_mix_unit": "char"
+  },
+  "hyphen": {
+    "enabled": true,
+    "lang": "ru_RU",
+    "min_word_length": 5,
+    "min_left": 2,
+    "min_right": 2,
+    "hyphen_chance": 0.7,
+    "hyphen_char": "-"
+  },
+  "seed": 1
+}

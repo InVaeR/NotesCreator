@@ -138,21 +138,23 @@ class _FontListWidget(QWidget):
             self._rows_host.addWidget(self._make_row(i, v))
 
     def _make_row(self, idx: int, v: FontVariant) -> QWidget:
+        from PyQt6.QtWidgets import QSlider
+
         row = QFrame()
         row.setFrameShape(QFrame.Shape.StyledPanel)
 
         outer = QVBoxLayout(row)
         outer.setContentsMargins(6, 4, 6, 4)
-        outer.setSpacing(2)
+        outer.setSpacing(3)
 
-        # ---------- верхняя строка: чекбокс + имя + удалить ----------
+        # ---------- верх: [✓] имя [✕] ----------
         top = QHBoxLayout()
         top.setContentsMargins(0, 0, 0, 0)
         top.setSpacing(6)
 
         chk = QCheckBox()
         chk.setChecked(v.enabled)
-        chk.setToolTip("Включить/выключить этот вариант")
+        chk.setToolTip("Включить/выключить вариант")
         chk.toggled.connect(lambda val, vv=v: self._set_enabled(vv, val))
         top.addWidget(chk)
 
@@ -162,33 +164,45 @@ class _FontListWidget(QWidget):
         top.addWidget(name, 1)
 
         btn_del = QPushButton("✕")
-        btn_del.setFixedWidth(28)
+        btn_del.setFixedWidth(24)
+        btn_del.setFixedHeight(22)
         btn_del.setToolTip("Удалить вариант")
         btn_del.clicked.connect(lambda _, i=idx: self._on_remove(i))
         top.addWidget(btn_del)
 
         outer.addLayout(top)
 
-        # ---------- нижняя строка: вес ----------
+        # ---------- низ: вес [—■——————] 1.5 ----------
         bot = QHBoxLayout()
-        bot.setContentsMargins(24, 0, 0, 0)   # отступ слева под чекбокс
+        bot.setContentsMargins(24, 0, 4, 0)
         bot.setSpacing(8)
 
-        lbl_w = QLabel("вес:")
+        lbl_w = QLabel("вес")
         lbl_w.setStyleSheet("color: #888;")
         bot.addWidget(lbl_w)
 
-        spin = QDoubleSpinBox()
-        spin.setRange(0.0, 10.0)
-        spin.setSingleStep(0.5)
-        spin.setDecimals(1)
-        spin.setValue(v.weight)
-        spin.setAlignment(Qt.AlignmentFlag.AlignRight)
-        spin.valueChanged.connect(lambda val, vv=v: self._set_weight(vv, val))
-        bot.addWidget(spin, 1)   # растягиваем на всю оставшуюся ширину
+        # слайдер: 0..50 (т.к. шаг 0.1), показываем как float
+        sld = QSlider(Qt.Orientation.Horizontal)
+        sld.setRange(0, 50)              # 0.0 .. 5.0
+        sld.setSingleStep(1)
+        sld.setPageStep(5)
+        sld.setValue(int(round(v.weight * 10)))
+        bot.addWidget(sld, 1)
+
+        val_lbl = QLabel(f"{v.weight:.1f}")
+        val_lbl.setMinimumWidth(28)
+        val_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        val_lbl.setStyleSheet("color: #444;")
+        bot.addWidget(val_lbl)
+
+        def _on_slide(raw, vv=v, lbl=val_lbl):
+            w = raw / 10.0
+            lbl.setText(f"{w:.1f}")
+            self._set_weight(vv, w)
+
+        sld.valueChanged.connect(_on_slide)
 
         outer.addLayout(bot)
-
         return row
 
     # ---------- handlers ----------
