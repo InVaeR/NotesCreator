@@ -69,10 +69,10 @@ def build_human_group(cfg, on_change) -> Group:
     g.add(make_int(  "Мин. длина слова",         HY.min_word_length,
                      lambda v: setattr(HY, "min_word_length", v), on_change,
                      minimum=3, maximum=20))
-    g.add(make_int(  "Мин. букв слева от дефиса", HY.min_left,
+    g.add(make_int(  "Мин. букв до переноса", HY.min_left,
                      lambda v: setattr(HY, "min_left", v), on_change,
                      minimum=1, maximum=10))
-    g.add(make_int(  "Мин. букв справа от дефиса", HY.min_right,
+    g.add(make_int(  "Мин. букв после переноса", HY.min_right,
                      lambda v: setattr(HY, "min_right", v), on_change,
                      minimum=1, maximum=10))
     return g

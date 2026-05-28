@@ -13,7 +13,7 @@ from typing import Any, Dict
 
 from .page  import PageConfig, MarginsConfig, LayoutConfig, BindingConfig
 from .decor import PaperConfig, GridConfig, RedLineConfig
-from .text  import FontConfig, InkConfig
+from .text  import FontConfig, InkConfig, FontVariant
 from .human import HumanConfig
 from .hyphen import HyphenationConfig
 
@@ -32,6 +32,17 @@ class RenderConfig:
     human:    HumanConfig   = field(default_factory=HumanConfig)
     hyphen:   HyphenationConfig = field(default_factory=HyphenationConfig)
     seed:     int           = 1
+
+    def __post_init__(self):
+        # если список шрифтов пуст — попытаемся подставить дефолтный
+        if not self.font.variants:
+            from pathlib import Path
+            from .text import FontVariant
+            default = Path(__file__).resolve().parents[2] / "assets" / "fonts" / "Caveat-VariableFont_wght.ttf"
+            if default.exists():
+                self.font.variants.append(
+                    FontVariant(path=str(default), weight=1.0, enabled=True)
+                )
 
     # ----------------------------------------------------------
     #   СЕРИАЛИЗАЦИЯ
@@ -68,7 +79,6 @@ def _to_plain(obj: Any) -> Any:
         return [_to_plain(x) for x in obj]
     return obj
 
-
 def _merge_into_dataclass(target: Any, data: Dict[str, Any]):
     if not is_dataclass(target) or not isinstance(data, dict):
         return
@@ -77,6 +87,19 @@ def _merge_into_dataclass(target: Any, data: Dict[str, Any]):
         if key not in known:
             continue
         current = getattr(target, key)
+
+        # список вариантов шрифтов: восстановим из dict-ов
+        if key == "variants" and isinstance(value, list):
+            from .text import FontVariant
+            restored = []
+            for item in value:
+                if isinstance(item, dict):
+                    restored.append(FontVariant(**item))
+                elif isinstance(item, FontVariant):
+                    restored.append(item)
+            setattr(target, key, restored)
+            continue
+
         if is_dataclass(current) and isinstance(value, dict):
             _merge_into_dataclass(current, value)
         elif isinstance(current, tuple) and isinstance(value, list):

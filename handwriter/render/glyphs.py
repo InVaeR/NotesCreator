@@ -16,6 +16,7 @@ def draw_char(
     base_color: tuple,
     cfg: RenderConfig,
     rng: random.Random,
+    bold: bool = False,
 ) -> float:
     """Рисует одну букву со всеми вариациями. Возвращает ширину, на которую
     нужно сдвинуть x для следующей буквы."""
@@ -71,7 +72,15 @@ def draw_char(
     d.text((pad, baseline_in_buf), char,
            font=font, fill=(*color, alpha), anchor="ls")
 
-    # имитация нажима — рисуем со смещением
+    # имитация жирного: рисуем ту же букву со смещением
+    if bold:
+        off = cfg.font.bold_offset_px
+        d.text((pad + off, baseline_in_buf), char,
+               font=font, fill=(*color, alpha), anchor="ls")
+        d.text((pad, baseline_in_buf - off), char,
+               font=font, fill=(*color, alpha), anchor="ls")
+
+    # имитация нажима — отдельная случайная вариация
     if rng.random() < cfg.ink.pressure_chance:
         off = cfg.ink.pressure_offset
         d.text((pad + off, baseline_in_buf), char,

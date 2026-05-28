@@ -25,3 +25,6 @@ class HumanConfig:
     # ----- начало строки -----
     line_start_jitter_mm: float = 1.0
     line_start_drift_mm:  float = 0.3
+
+    # ----- множественные шрифты -----
+    font_mix_unit: str = "word"     # "char" | "word" | "line"

@@ -13,10 +13,10 @@ from PyQt6.QtGui import QAction, QDragEnterEvent, QDropEvent, QKeySequence
 from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal, QSettings
 
 from ..config import RenderConfig
+from ..config.text import FontVariant
 from ..render import Renderer
 from .settings import SettingsPanel
 from .preview_widget import PreviewWidget
-
 
 
 DEMO_TEXT = """# Дневник Алексея
@@ -87,6 +87,8 @@ class MainWindow(QMainWindow):
         self._build_toolbar()
         self._build_statusbar()
         self._restore_settings()
+        # стартовый рендер — после того как окно покажется
+        QTimer.singleShot(100, self._run_preview)
 
     # ============================================================
     #   UI
@@ -129,18 +131,6 @@ class MainWindow(QMainWindow):
         tb = QToolBar("Главная")
         tb.setMovable(False)
         self.addToolBar(tb)
-
-        # --- Шрифт ---
-        act_font = QAction("🖋 Шрифт...", self)
-        act_font.setShortcut(QKeySequence("Ctrl+F"))
-        act_font.triggered.connect(self._pick_font)
-        tb.addAction(act_font)
-
-        self.font_label = QLabel("  Шрифт: не выбран  ")
-        self.font_label.setStyleSheet("color: #c33; padding: 0 8px;")
-        tb.addWidget(self.font_label)
-
-        tb.addSeparator()
 
         # --- Файл Markdown ---
         act_open = QAction("📂 Открыть .md", self)
@@ -224,34 +214,38 @@ class MainWindow(QMainWindow):
             event.acceptProposedAction()
 
     def dropEvent(self, event: QDropEvent):
+        added_fonts = 0
         for url in event.mimeData().urls():
             path = Path(url.toLocalFile())
             if not path.exists():
                 continue
             suffix = path.suffix.lower()
             if suffix in (".ttf", ".otf"):
-                self._set_font(path)
+                self._add_font(path)
+                added_fonts += 1
             elif suffix in (".md", ".markdown", ".txt"):
                 self._load_md(path)
             elif suffix == ".json":
                 self._apply_preset(path)
 
+        if added_fonts:
+            # пересоберём панель настроек, чтобы список шрифтов обновился
+            self._rebuild_settings_panel()
+            self.status_label.setText(f"Добавлено шрифтов: {added_fonts}")
+            self._schedule_preview()
+
     # ============================================================
     #   ШРИФТ
     # ============================================================
-    def _pick_font(self):
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Выбор шрифта", "",
-            "Шрифты (*.ttf *.otf);;Все файлы (*)"
+    def _add_font(self, path: Path):
+        """Добавляет шрифт в список вариантов (если ещё не добавлен)."""
+        s = str(path)
+        for v in self.config.font.variants:
+            if v.path == s:
+                return  # уже есть
+        self.config.font.variants.append(
+            FontVariant(path=s, weight=1.0, enabled=True)
         )
-        if path:
-            self._set_font(Path(path))
-
-    def _set_font(self, path: Path):
-        self.config.font.path = str(path)
-        self.font_label.setText(f"  Шрифт: {path.name}  ")
-        self.font_label.setStyleSheet("color: #2a7; padding: 0 8px;")
-        self._schedule_preview()
 
     # ============================================================
     #   MARKDOWN
@@ -304,38 +298,33 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Ошибка", f"Не удалось загрузить пресет:\n{e}")
             return
 
-        # Сохраняем шрифт, если в пресете его нет
-        if not new_cfg.font.path and self.config.font.path:
-            new_cfg.font.path = self.config.font.path
+        # Сохраняем шрифты, если в пресете их нет
+        if not new_cfg.font.variants and self.config.font.variants:
+            new_cfg.font.variants = list(self.config.font.variants)
 
         self.config = new_cfg
         self._rebuild_settings_panel()
-        if self.config.font.path:
-            self.font_label.setText(
-                f"  Шрифт: {Path(self.config.font.path).name}  ")
-            self.font_label.setStyleSheet("color: #2a7; padding: 0 8px;")
         self.status_label.setText(f"Пресет применён: {path.name}")
         self._schedule_preview()
 
     def _reset_defaults(self):
-        """Возвращает все настройки к заводским. Шрифт сохраняем."""
-        from PyQt6.QtWidgets import QMessageBox
+        """Возвращает все настройки к заводским. Шрифты сохраняем."""
         ans = QMessageBox.question(
             self, "Сброс настроек",
             "Сбросить все настройки к значениям по умолчанию?\n"
-            "Выбранный шрифт сохранится.",
+            "Список шрифтов сохранится.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
         if ans != QMessageBox.StandardButton.Yes:
             return
 
-        old_font_path = self.config.font.path
+        old_variants = list(self.config.font.variants)
 
         # Свежий конфиг = все default'ы из dataclass'ов
         self.config = RenderConfig()
-        if old_font_path:
-            self.config.font.path = old_font_path
+        if old_variants:
+            self.config.font.variants = old_variants
 
         self._rebuild_settings_panel()
         self.status_label.setText("Настройки сброшены к умолчанию.")
@@ -344,9 +333,6 @@ class MainWindow(QMainWindow):
     def _rebuild_settings_panel(self):
         """Пересоздаём панель настроек с новым конфигом."""
         old = self.settings_panel
-        splitter = old.parent().parent()  # QScrollArea -> viewport -> QSplitter? нет.
-        # Безопасный путь: заменить через QSplitter напрямую
-        # У нас панель — это первый child центрального QSplitter
         central_layout = self.centralWidget().layout()
         splitter = central_layout.itemAt(0).widget()  # QSplitter
 
@@ -401,28 +387,33 @@ class MainWindow(QMainWindow):
         )
 
     def _check_ready(self) -> bool:
-        if not self.config.font.path:
+        """Проверяет, что есть хотя бы один enabled-вариант шрифта
+        и его файл существует."""
+        active = [v for v in self.config.font.variants
+                  if v.enabled and v.path]
+        if not active:
             QMessageBox.information(
                 self, "Нужен шрифт",
-                "Сначала выбери шрифт (кнопка «🖋 Шрифт» или перетащи .ttf в окно)."
+                "Добавь хотя бы один шрифт в группе «🖋 Шрифты» "
+                "(или перетащи .ttf в окно)."
             )
             return False
-        if not Path(self.config.font.path).exists():
+        missing = [v.path for v in active if not Path(v.path).exists()]
+        if missing:
             QMessageBox.warning(
-                self, "Шрифт не найден",
-                f"Файл не существует:\n{self.config.font.path}"
+                self, "Шрифт(ы) не найдены",
+                "Файлы не существуют:\n" + "\n".join(missing)
             )
             return False
         return True
 
     def _start_render(self, md_text, max_pages, on_done, label):
         if self._worker and self._worker.isRunning():
-            # Прерываем предыдущий — для превью это нормально
             self._worker.requestInterruption()
             self._worker.wait(200)
 
         self.progress.setVisible(True)
-        self.progress.setRange(0, 0)  # бесконечный, пока не пойдёт прогресс
+        self.progress.setRange(0, 0)
         self.status_label.setText(label)
 
         self._worker = RenderWorker(self.config, md_text, max_pages, self)
@@ -470,16 +461,40 @@ class MainWindow(QMainWindow):
     #   ПЕРСИСТЕНТНОСТЬ ОКНА
     # ============================================================
     def _restore_settings(self):
+        """Восстанавливаем геометрию окна и последний список шрифтов."""
         s = QSettings()
         geom = s.value("window/geometry")
         if geom:
             self.restoreGeometry(geom)
-        last_font = s.value("last/font_path", "")
-        if last_font and Path(last_font).exists():
-            self._set_font(Path(last_font))
+
+        # список последних шрифтов: пути через '|', веса через ';'
+        # формат: "path1|weight1;path2|weight2"
+        last = s.value("last/font_variants", "", type=str)
+        if last:
+            restored = []
+            for chunk in last.split(";"):
+                if not chunk:
+                    continue
+                parts = chunk.split("|")
+                path = parts[0]
+                weight = float(parts[1]) if len(parts) > 1 else 1.0
+                if Path(path).exists():
+                    restored.append(
+                        FontVariant(path=path, weight=weight, enabled=True)
+                    )
+            if restored:
+                self.config.font.variants = restored
+                self._rebuild_settings_panel()
 
     def closeEvent(self, event):
         s = QSettings()
         s.setValue("window/geometry", self.saveGeometry())
-        s.setValue("last/font_path", self.config.font.path)
+
+        # сохраняем список шрифтов
+        serialized = ";".join(
+            f"{v.path}|{v.weight}"
+            for v in self.config.font.variants
+            if v.path
+        )
+        s.setValue("last/font_variants", serialized)
         super().closeEvent(event)

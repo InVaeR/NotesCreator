@@ -1,9 +1,12 @@
 """Загрузка шрифтов и подбор размеров.
 
-В новой архитектуре размер шрифта задаётся в МИЛЛИМЕТРАХ.
-Эта величина = высота прописной (capital height), а не межстрочье.
+Поддерживает множественные варианты шрифта: для каждой буквы/слова/строки
+случайно выбирается один из активных вариантов пропорционально весу.
 """
+import random
 from dataclasses import dataclass
+from typing import Dict, List, Optional, Tuple
+
 from PIL import ImageFont
 
 from ..config import RenderConfig
@@ -11,52 +14,99 @@ from .geometry import mm_to_px
 
 
 @dataclass
-class FontSet:
-    """Набор подобранных шрифтов под все типы блоков."""
-    normal: ImageFont.FreeTypeFont
-    bold:   ImageFont.FreeTypeFont
-    h1:     ImageFont.FreeTypeFont
-    h2:     ImageFont.FreeTypeFont
-    h3:     ImageFont.FreeTypeFont
+class LoadedVariant:
+    """Один загруженный шрифт со всеми размерами."""
+    path:    str
+    weight:  float
+    # Кеш: kind ("normal"/"h1"/"h2"/"h3") → ImageFont
+    fonts:   Dict[str, ImageFont.FreeTypeFont]
 
 
-def load_fonts(cfg: RenderConfig) -> FontSet:
-    """Загружает шрифт под нужные размеры. Если путь не задан или файл
-    битый — падает с ясной ошибкой."""
-    if not cfg.font.path:
-        raise RuntimeError("Не выбран шрифт (cfg.font.path пуст).")
+class FontPool:
+    """Пул загруженных вариантов шрифтов.
+
+    Использование:
+        pool.pick_variant(rng) → LoadedVariant
+        pool.get_font(variant, kind) → ImageFont
+    """
+
+    def __init__(self, variants: List[LoadedVariant]):
+        if not variants:
+            raise RuntimeError("Не загружено ни одного шрифта.")
+        self.variants = variants
+        self._weights = [v.weight for v in variants]
+        self._total_w = sum(self._weights)
+        if self._total_w <= 0:
+            # все веса 0 — превратим в равномерное
+            self._weights = [1.0] * len(variants)
+            self._total_w = float(len(variants))
+
+    def widest_font(self, kind: str) -> ImageFont.FreeTypeFont:
+        """Возвращает шрифт, у которого средняя ширина символа максимальна.
+        Используется для безопасного расчёта переносов строк."""
+        best = None
+        best_w = -1.0
+        sample = "абвгдеёжзийклмнопрстуфхцчшщъыьэюяАБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ"
+        for v in self.variants:
+            f = v.fonts.get(kind, v.fonts["normal"])
+            w = f.getlength(sample)
+            if w > best_w:
+                best_w = w
+                best = f
+        return best or self.variants[0].fonts[kind]
+    
+    def pick_variant(self, rng: random.Random) -> LoadedVariant:
+        """Случайный вариант пропорционально весу."""
+        if len(self.variants) == 1:
+            return self.variants[0]
+        r = rng.random() * self._total_w
+        acc = 0.0
+        for v, w in zip(self.variants, self._weights):
+            acc += w
+            if r <= acc:
+                return v
+        return self.variants[-1]
+
+    def get_font(self, variant: LoadedVariant, kind: str) -> ImageFont.FreeTypeFont:
+        return variant.fonts.get(kind, variant.fonts["normal"])
+
+    # Удобный «первый» вариант — для измерений ширины при wrap'е
+    @property
+    def primary(self) -> LoadedVariant:
+        return self.variants[0]
+
+
+# ============================================================
+#   ЗАГРУЗКА
+# ============================================================
+def load_font_pool(cfg: RenderConfig) -> FontPool:
+    """Грузит все enabled-варианты из cfg.font.variants во все размеры."""
+    active = [v for v in cfg.font.variants if v.enabled and v.path]
+    if not active:
+        raise RuntimeError(
+            "Не задано ни одного шрифта. "
+            "Добавь хотя бы один файл в группе «Шрифт»."
+        )
 
     dpi = cfg.page.dpi
+    sizes_mm = {
+        "normal": cfg.font.size_mm,
+        "h1":     cfg.font.size_h1_mm,
+        "h2":     cfg.font.size_h2_mm,
+        "h3":     cfg.font.size_h3_mm,
+    }
 
-    def make(size_mm: float, weight: int) -> ImageFont.FreeTypeFont:
-        # размер ImageFont — в пикселях
-        size_px = mm_to_px(size_mm, dpi)
-        try:
-            return ImageFont.truetype(
-                cfg.font.path, size=size_px,
-                # variation_axes игнорируется, если шрифт не variable;
-                # ставим weight через layout_engine при возможности
-            )
-        except Exception as e:
-            raise RuntimeError(
-                f"Не удалось загрузить шрифт {cfg.font.path}: {e}"
-            )
+    loaded: List[LoadedVariant] = []
+    for v in active:
+        fonts: Dict[str, ImageFont.FreeTypeFont] = {}
+        for kind, mm in sizes_mm.items():
+            size_px = mm_to_px(mm, dpi)
+            try:
+                fonts[kind] = ImageFont.truetype(v.path, size=size_px)
+            except Exception as e:
+                raise RuntimeError(
+                    f"Не удалось загрузить шрифт {v.path}: {e}"
+                )
+        loaded.append(LoadedVariant(path=v.path, weight=v.weight, fonts=fonts))
 
-    w = cfg.font.weight
-    wb = cfg.font.weight_bold
-
-    return FontSet(
-        normal = make(cfg.font.size_mm,    w),
-        bold   = make(cfg.font.size_mm,    wb),
-        h1     = make(cfg.font.size_h1_mm, wb),
-        h2     = make(cfg.font.size_h2_mm, wb),
-        h3     = make(cfg.font.size_h3_mm, wb),
-    )
-
-
-def font_for_kind(fonts: FontSet, kind: str, bold: bool = False) -> ImageFont.FreeTypeFont:
-    """Возвращает подходящий шрифт под тип блока."""
-    if kind == "h1": return fonts.h1
-    if kind == "h2": return fonts.h2
-    if kind == "h3": return fonts.h3
-    return fonts.bold if bold else fonts.normal
+    return FontPool(loaded)

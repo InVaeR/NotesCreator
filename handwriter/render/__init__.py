@@ -1,15 +1,7 @@
-"""Главный класс рендера. Оркестрирует все подсистемы.
-
-Жизненный цикл одной страницы:
-  1. Считаем геометрию (geometry.py)
-  2. Рисуем фон: бумага + клетки + красная линия (background.py)
-  3. Загружаем шрифты (fonts.py)
-  4. Разбиваем блоки на строки (tokens.py)
-  5. Рисуем строки буква за буквой (glyphs.py)
-"""
+"""Главный класс рендера. Оркестрирует все подсистемы."""
 import math
 import random
-from typing import List, Iterable
+from typing import List, Optional
 from PIL import Image
 
 from ..config import RenderConfig
@@ -17,25 +9,18 @@ from ..markdown_parser import Block
 
 from .geometry import compute_geometry, line_height_for_kind, mm_to_px
 from .background import render_background
-from .fonts import load_fonts, font_for_kind, FontSet
+from .fonts import load_font_pool, FontPool, LoadedVariant
 from .tokens import Token, wrap_tokens
-from .hyphen import Hyphenator
 from .glyphs import draw_char
+from .hyphen import Hyphenator
 
 
 class Renderer:
-    """Главный API рендера. Использование:
-
-        r = Renderer(cfg)
-        pages = r.render_blocks(blocks)  # -> List[PIL.Image]
-    """
-
     def __init__(self, cfg: RenderConfig):
         self.cfg = cfg
-        self.fonts: FontSet = load_fonts(cfg)
+        self.font_pool: FontPool = load_font_pool(cfg)
         self._page_index = 0
-        # Инициализируем переносчик один раз на весь рендер.
-        # Если pyphen не установлен — будет .available = False, переносов не будет.
+
         if cfg.hyphen.enabled:
             self.hyphenator = Hyphenator(
                 lang     = cfg.hyphen.lang,
@@ -49,55 +34,36 @@ class Renderer:
     #   ПУБЛИЧНЫЙ API
     # ============================================================
     def render_blocks(self, blocks: List[Block]) -> List[Image.Image]:
-        """Рендерит весь документ постранично."""
         pages: List[Image.Image] = []
         cursor = _Cursor()
-
         for block in blocks:
             self._render_block(block, cursor, pages)
-
-        # финализируем последнюю страницу
         if cursor.page is not None:
             pages.append(cursor.page)
-
         return pages
-    
-    def render(self, md_text: str, max_pages=None, progress=None):
-        """Парсит Markdown и рендерит весь документ.
 
-        max_pages — ограничение для предпросмотра (None = без ограничений).
-        progress  — колбэк (current, total) для отображения прогресса.
-        """
+    def render(self, md_text: str, max_pages=None, progress=None):
         from ..markdown_parser import parse
         blocks = parse(md_text)
-
         pages: list = []
         cursor = _Cursor()
         total = max(1, len(blocks))
-
         for i, block in enumerate(blocks):
-            # достигли лимита превью — выходим
             if max_pages is not None and len(pages) >= max_pages:
                 break
-
             self._render_block(block, cursor, pages)
-
             if progress is not None:
                 progress(i + 1, total)
-
-        # добиваем последнюю незакрытую страницу
         if cursor.page is not None:
             pages.append(cursor.page)
-
         if max_pages is not None:
             pages = pages[:max_pages]
-
         return pages
+
     # ============================================================
     #   ВНУТРЕННЕЕ
     # ============================================================
     def _new_page(self, cursor: "_Cursor"):
-        """Начинает новую страницу: считает геометрию, рисует фон."""
         binding = self._binding_for_page(self._page_index)
         geom = compute_geometry(self.cfg, binding)
         cursor.page = render_background(self.cfg, geom)
@@ -123,13 +89,11 @@ class Renderer:
 
     def _make_rng(self) -> random.Random:
         if self.cfg.seed >= 0:
-            # детерминированно, но разные страницы — разные seed'ы
             return random.Random(self.cfg.seed + self._page_index * 9973)
         return random.Random()
 
     # ----- рендер одного блока -----
     def _render_block(self, block: Block, cursor: "_Cursor", pages: list):
-                # ----- пустая строка: вертикальный отступ -----
         if block.kind == "blank":
             if cursor.page is None:
                 self._new_page(cursor)
@@ -137,7 +101,6 @@ class Renderer:
                                  self.cfg.page.dpi)
             return
 
-        # ----- горизонтальная линия -----
         if block.kind == "hr":
             if cursor.page is None:
                 self._new_page(cursor)
@@ -155,11 +118,13 @@ class Renderer:
             )
             cursor.y += line_h
             return
-        
-        kind = block.kind  # 'normal' | 'h1' | 'h2' | 'h3' | 'bullet'
-        bold_default = kind in ("h1", "h2", "h3")
-        font = font_for_kind(self.fonts, kind, bold=bold_default)
+
+        kind = block.kind
         line_h = line_height_for_kind(self.cfg, kind)
+
+        # для замера ширины при wrap'е используем самый ШИРОКИЙ из вариантов
+        # (worst case) — чтобы реальный рендер другим шрифтом не выходил за поле
+        primary_font = self.font_pool.widest_font(kind)
 
         # извлекаем токены из блока
         tokens = _block_to_tokens(block)
@@ -171,30 +136,21 @@ class Renderer:
             bullet_indent_px = mm_to_px(
                 self.cfg.layout.bullet_indent_mm, self.cfg.page.dpi
             )
-            # маркер «•» — первый токен. Его ширина определит,
-            # на сколько сдвинется продолжение строки при переносе.
             marker_token = Token("•  ", bold=False)
-            marker_w = int(font.getlength(marker_token.text))
-
+            marker_w = int(primary_font.getlength(marker_token.text))
             tokens = [marker_token] + tokens
-            first_indent = bullet_indent_px              # отступ всей строки с маркером
-            body_indent = bullet_indent_px + marker_w    # перенос — под текст, не под маркер
+            first_indent = bullet_indent_px
+            body_indent = bullet_indent_px + marker_w
         elif kind == "normal" and self.cfg.layout.paragraph_indent_mm > 0:
             first_indent = mm_to_px(
                 self.cfg.layout.paragraph_indent_mm, self.cfg.page.dpi
             )
 
-        # начинаем страницу при необходимости
         if cursor.page is None:
             self._new_page(cursor)
 
-        # Для переносов нужен RNG — берём общий курсорный, чтобы при заданном
-        # seed результат был детерминирован. Если страница ещё не открыта
-        # (первый блок), используем временный.
-        wrap_rng = cursor.rng if cursor.rng is not None else random.Random()
-
         lines = wrap_tokens(
-            tokens, font,
+            tokens, primary_font,
             max_width=cursor.geom.text_width,
             first_line_indent=first_indent,
             body_indent=body_indent,
@@ -205,83 +161,80 @@ class Renderer:
             rng=cursor.rng,
         )
 
-        # рисуем строки одну за другой, перескакивая на новую страницу при нехватке места
-        for i, line in enumerate(lines):
-            # проверяем, влезает ли строка
+        for line in lines:
             if cursor.y + line_h > cursor.geom.y_bottom:
                 self._finalize_page(cursor, pages)
                 self._new_page(cursor)
-
-            self._draw_line(cursor, line, font, line_h)
+            self._draw_line(cursor, line, kind, line_h)
             cursor.y += line_h
 
-        # отступ после абзаца
         cursor.y += mm_to_px(
             self.cfg.layout.paragraph_spacing_mm, self.cfg.page.dpi
         )
 
     # ----- рендер одной строки -----
-    def _draw_line(self, cursor: "_Cursor", line, font, line_h: int):
-        """Рисует строку буква за буквой с учётом всех джиттеров.
-
-        ВАЖНО: cursor.y — это позиция БАЗОВОЙ ЛИНИИ строки в пикселях
-        от верха страницы. НЕ верх строки. Это даёт детерминированное
-        попадание на линии клетки при правильно подобранных параметрах
-        (top_margin и line_height кратны cell_mm).
-        """
+    def _draw_line(self, cursor: "_Cursor", line, kind: str, line_h: int):
+        """Рисует строку буква за буквой. Для каждой буквы/слова/строки
+        выбирается случайный вариант шрифта."""
         geom = cursor.geom
         rng = cursor.rng
         cfg = self.cfg
 
-        # стартовый X = левая граница + индент строки + джиттер начала
         start_jitter = rng.uniform(
             -cfg.human.line_start_jitter_mm,
              cfg.human.line_start_jitter_mm,
         )
-        # систематический «уклон» — нарастает к низу страницы
         page_progress = (cursor.y - geom.y_top) / max(1, geom.y_bottom - geom.y_top)
         start_drift = cfg.human.line_start_drift_mm * page_progress
         start_offset_px = mm_to_px(start_jitter + start_drift, cfg.page.dpi)
 
         x = geom.x_left + line.indent_px + start_offset_px
-
-        # baseline_y — ЭТО И ЕСТЬ cursor.y. От шрифта не зависит.
         baseline_y = cursor.y
 
-        # волна строки — длинная синусоида по странице
         wave_a = cfg.human.line_wave_amplitude
         wave_f = cfg.human.line_wave_frequency
-
-        # выбираем базовый цвет чернил для всей строки
         base_color = rng.choice(cfg.ink.colors)
 
-        # рисуем токены
-        for tok in line.tokens:
-            tok_font = font
-            if tok.bold and font is self.fonts.normal:
-                tok_font = self.fonts.bold
+        mix_unit = cfg.human.font_mix_unit  # "char" | "word" | "line"
 
-            # вариация на уровне слова
+        # для line-режима выбираем один раз
+        line_variant: Optional[LoadedVariant] = None
+        if mix_unit == "line":
+            line_variant = self.font_pool.pick_variant(rng)
+
+        for tok in line.tokens:
+            # для word-режима — по варианту на токен (≈слово)
+            word_variant: Optional[LoadedVariant] = None
+            if mix_unit == "word":
+                word_variant = self.font_pool.pick_variant(rng)
+
             word_baseline = rng.uniform(-cfg.human.word_baseline_jitter,
                                          cfg.human.word_baseline_jitter)
 
             for ch in tok.text:
+                # выбор варианта на букву (если char-режим)
+                if mix_unit == "char":
+                    variant = self.font_pool.pick_variant(rng)
+                elif mix_unit == "word":
+                    variant = word_variant
+                else:
+                    variant = line_variant
+
+                tok_font = self.font_pool.get_font(variant, kind)
+
                 wave_dy = wave_a * math.sin(wave_f * x)
                 y = baseline_y + wave_dy + word_baseline
 
                 advance = draw_char(
                     cursor.page, ch, x, y,
                     tok_font, base_color, cfg, rng,
+                    bold=tok.bold,
                 )
                 x += advance
 
-                if x > geom.x_right:
-                    return
-# ============================================================
-#   ВСПОМОГАТЕЛЬНЫЕ ТИПЫ
+
 # ============================================================
 class _Cursor:
-    """Состояние рендера: текущая страница, позиция, ГПСЧ."""
     __slots__ = ("page", "geom", "y", "rng")
 
     def __init__(self):
@@ -290,15 +243,7 @@ class _Cursor:
         self.y = 0
         self.rng = None
 
-
 def _block_to_tokens(block: Block) -> List[Token]:
-    """Конвертирует markdown_parser.Block → список Token для рендера.
-
-    Учитываем только bold (для остальных стилей пока нет визуального
-    представления — они будут добавлены позже).
-    Соседние Run-ы с одинаковым bold склеиваются, чтобы wrap_tokens
-    мог корректно переносить по пробелам.
-    """
     if not block.runs:
         return []
     out: List[Token] = []
