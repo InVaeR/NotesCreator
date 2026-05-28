@@ -15,6 +15,7 @@ from .page  import PageConfig, MarginsConfig, LayoutConfig, BindingConfig
 from .decor import PaperConfig, GridConfig, RedLineConfig
 from .text  import FontConfig, InkConfig
 from .human import HumanConfig
+from .hyphen import HyphenationConfig
 
 
 @dataclass
@@ -29,7 +30,8 @@ class RenderConfig:
     font:     FontConfig    = field(default_factory=FontConfig)
     ink:      InkConfig     = field(default_factory=InkConfig)
     human:    HumanConfig   = field(default_factory=HumanConfig)
-    seed:     int           = -1
+    hyphen:   HyphenationConfig = field(default_factory=HyphenationConfig)
+    seed:     int           = 1
 
     # ----------------------------------------------------------
     #   СЕРИАЛИЗАЦИЯ

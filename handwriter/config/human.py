@@ -19,9 +19,9 @@ class HumanConfig:
     # ----- строки -----
     line_wave_amplitude:    float = 0.6 # было 1.5
     line_wave_frequency:    float = 0.008  # было 0.012
-    space_width_jitter:     float = 0.10  # было 0.25  ← это главное! огромные пробелы из-за этого
-    letter_spacing_jitter:  float = 0.15  # было 0.6   ← и это! разрывало буквы внутри слов
+    space_width_jitter:     float = 0.10
+    letter_spacing_jitter:  float = 0.15
 
     # ----- начало строки -----
-    line_start_jitter_mm: float = 0.8   # было 2.0
-    line_start_drift_mm:  float = 0.3   # было 1.0
+    line_start_jitter_mm: float = 1.0
+    line_start_drift_mm:  float = 0.3

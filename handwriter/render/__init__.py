@@ -19,6 +19,7 @@ from .geometry import compute_geometry, line_height_for_kind, mm_to_px
 from .background import render_background
 from .fonts import load_fonts, font_for_kind, FontSet
 from .tokens import Token, wrap_tokens
+from .hyphen import Hyphenator
 from .glyphs import draw_char
 
 
@@ -33,6 +34,16 @@ class Renderer:
         self.cfg = cfg
         self.fonts: FontSet = load_fonts(cfg)
         self._page_index = 0
+        # Инициализируем переносчик один раз на весь рендер.
+        # Если pyphen не установлен — будет .available = False, переносов не будет.
+        if cfg.hyphen.enabled:
+            self.hyphenator = Hyphenator(
+                lang     = cfg.hyphen.lang,
+                min_left = cfg.hyphen.min_left,
+                min_right= cfg.hyphen.min_right,
+            )
+        else:
+            self.hyphenator = None
 
     # ============================================================
     #   ПУБЛИЧНЫЙ API
@@ -177,11 +188,21 @@ class Renderer:
         if cursor.page is None:
             self._new_page(cursor)
 
+        # Для переносов нужен RNG — берём общий курсорный, чтобы при заданном
+        # seed результат был детерминирован. Если страница ещё не открыта
+        # (первый блок), используем временный.
+        wrap_rng = cursor.rng if cursor.rng is not None else random.Random()
+
         lines = wrap_tokens(
             tokens, font,
             max_width=cursor.geom.text_width,
             first_line_indent=first_indent,
             body_indent=body_indent,
+            hyphenator=self.hyphenator,
+            hyphen_chance=self.cfg.hyphen.hyphen_chance,
+            hyphen_char=self.cfg.hyphen.hyphen_char,
+            min_word_length=self.cfg.hyphen.min_word_length,
+            rng=cursor.rng,
         )
 
         # рисуем строки одну за другой, перескакивая на новую страницу при нехватке места
