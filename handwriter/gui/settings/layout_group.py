@@ -28,7 +28,7 @@ def build_layout_group(cfg, on_change) -> Group:
 
     g.add_separator()
     g.add_subtitle("Абзацы")
-    g.add(make_float("Отступ между абзацами", L.paragraph_spacing_mm,
+    g.add(make_float("Отступ между<br> абзацами", L.paragraph_spacing_mm,
                      lambda v: setattr(L, "paragraph_spacing_mm", v), on_change,
                      minimum=0, maximum=50, suffix="мм", step=0.5, decimals=1))
     g.add(make_float("Красная строка",        L.paragraph_indent_mm,

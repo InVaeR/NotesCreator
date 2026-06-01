@@ -7,8 +7,8 @@
   "margins": {
     "top_mm": 10.0,
     "bottom_mm": 10.0,
-    "binding_mm": 25.0,
-    "edge_mm": 11.0
+    "binding_mm": 24.0,
+    "edge_mm": 10.0
   },
   "layout": {
     "line_height_mm": 10.0,
@@ -22,7 +22,7 @@
   },
   "binding": {
     "alternate": true,
-    "first_page": "left"
+    "first_page": "right"
   },
   "paper": {
     "color": [
@@ -68,7 +68,7 @@
       }
     ],
     "bold_offset_px": 0.6,
-    "size_mm": 4.0,
+    "size_mm": 8.0,
     "size_h1_mm": 8.0,
     "size_h2_mm": 6.0,
     "size_h3_mm": 5.0

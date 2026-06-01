@@ -1,5 +1,8 @@
-/examples
-/output
+examples/
+output/
+presets/
+
+assets/
 
 __pycache__/
 *.py[codz]
